@@ -31,9 +31,14 @@ static TaskHandle_t s_worker;
 static atomic_bool s_stop, s_muted, s_audio_ok, s_pending_reset;
 static atomic_bool s_language_save_pending;
 static atomic_int s_language_to_save;
+static atomic_bool s_difficulty_save_pending, s_muted_save_pending;
+static atomic_int s_difficulty_to_save;
+static atomic_bool s_muted_to_save;
 static atomic_int s_battery;
 static bool s_ready, s_input_reset, s_dimmed;
 static penalty_language_t s_initial_language = PENALTY_DEFAULT_LANGUAGE;
+static penalty_difficulty_t s_initial_difficulty = PENALTY_NORMAL;
+static bool s_initial_muted;
 static penalty_audio_tracker_t s_audio_tracker;
 static uint64_t s_last_action;
 static uint32_t s_max_update_us, s_max_input_age_ms;
@@ -50,6 +55,22 @@ static void save_pending_language(void) {
     penalty_language_t language = (penalty_language_t)atomic_load(&s_language_to_save);
     esp_err_t err = penalty_preferences_save_language(language);
     if (err != ESP_OK) ESP_LOGW(TAG, "Language preference save failed: %s", esp_err_to_name(err));
+}
+
+static void save_pending_preferences(void) {
+    if (atomic_exchange(&s_difficulty_save_pending, false)) {
+        penalty_difficulty_t difficulty =
+            (penalty_difficulty_t)atomic_load(&s_difficulty_to_save);
+        esp_err_t err = penalty_preferences_save_difficulty(difficulty);
+        if (err != ESP_OK)
+            ESP_LOGW(TAG, "Difficulty preference save failed: %s", esp_err_to_name(err));
+    }
+    if (atomic_exchange(&s_muted_save_pending, false)) {
+        bool muted = atomic_load(&s_muted_to_save);
+        esp_err_t err = penalty_preferences_save_muted(muted);
+        if (err != ESP_OK)
+            ESP_LOGW(TAG, "Mute preference save failed: %s", esp_err_to_name(err));
+    }
 }
 
 static void send_sound(penalty_sfx_event_t event) {
@@ -153,6 +174,7 @@ static void service_task(void *arg) {
     uint64_t next_battery = 0;
     while (!atomic_load(&s_stop)) {
         save_pending_language();
+        save_pending_preferences();
         if (now_ms() >= next_battery) {
             atomic_store(&s_battery, bsp_battery_soc());
             next_battery = now_ms() + 10000;
@@ -167,6 +189,7 @@ static void service_task(void *arg) {
         }
     }
     save_pending_language();
+    save_pending_preferences();
     ESP_LOGI(TAG, "Worker stack remaining: %u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     xSemaphoreGive(s_stopped);
     vTaskDelete(NULL); // no access to page-owned data after the handshake
@@ -231,22 +254,37 @@ void penalty_app_set_initial_language(penalty_language_t language) {
         ? language : PENALTY_DEFAULT_LANGUAGE;
 }
 
+void penalty_app_set_initial_difficulty(penalty_difficulty_t difficulty) {
+    s_initial_difficulty = (unsigned)difficulty <= PENALTY_HARD
+        ? difficulty : PENALTY_NORMAL;
+}
+
+void penalty_app_set_initial_muted(bool muted) {
+    s_initial_muted = muted;
+}
+
 void penalty_app_enter(void) {
     s_shootout_menu = false;
     s_shootout_selection = 0;
     atomic_store(&s_multiplayer_request, 0);
     penalty_model_init(&s_model, esp_random(), now_ms());
     penalty_model_set_language(&s_model, s_initial_language);
+    s_model.difficulty = s_initial_difficulty;
+    s_model.muted = s_initial_muted;
     s_last_action = now_ms();
     s_dimmed = s_input_reset = false;
     s_max_update_us = s_max_input_age_ms = 0;
     atomic_store(&s_battery, -1);
     atomic_store(&s_audio_ok, false);
-    atomic_store(&s_muted, false);
+    atomic_store(&s_muted, s_initial_muted);
     atomic_store(&s_stop, false);
     atomic_store(&s_pending_reset, false);
     atomic_store(&s_language_save_pending, false);
     atomic_store(&s_language_to_save, s_initial_language);
+    atomic_store(&s_difficulty_save_pending, false);
+    atomic_store(&s_difficulty_to_save, s_initial_difficulty);
+    atomic_store(&s_muted_save_pending, false);
+    atomic_store(&s_muted_to_save, s_initial_muted);
     s_audio_tracker = (penalty_audio_tracker_t){0};
     s_ready = penalty_ui_create();
     if (s_ready) {
@@ -388,6 +426,16 @@ bool penalty_app_key(bsp_btn_t btn, bsp_btn_ev_t event, uint64_t at, bool lost) 
                 s_initial_language = s_model.language;
                 atomic_store(&s_language_to_save, s_model.language);
                 atomic_store(&s_language_save_pending, true);
+            }
+            if (before.difficulty != s_model.difficulty) {
+                s_initial_difficulty = s_model.difficulty;
+                atomic_store(&s_difficulty_to_save, s_model.difficulty);
+                atomic_store(&s_difficulty_save_pending, true);
+            }
+            if (before.muted != s_model.muted) {
+                s_initial_muted = s_model.muted;
+                atomic_store(&s_muted_to_save, s_model.muted);
+                atomic_store(&s_muted_save_pending, true);
             }
             s_input_reset = false;
             update(now, &before);

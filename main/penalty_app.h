@@ -7,6 +7,8 @@
 #include <stdint.h>
 
 void penalty_app_set_initial_language(penalty_language_t language);
+void penalty_app_set_initial_difficulty(penalty_difficulty_t difficulty);
+void penalty_app_set_initial_muted(bool muted);
 void penalty_app_enter(void);
 esp_err_t penalty_app_start(void);
 esp_err_t penalty_app_stop(void);

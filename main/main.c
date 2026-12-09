@@ -186,8 +186,10 @@ void app_main(void) {
     ESP_LOGI(TAG, "Penalty portrait-cover firmware");
     esp_err_t preferences_err = penalty_preferences_init();
     if (preferences_err != ESP_OK)
-        ESP_LOGW(TAG, "Language preferences unavailable: %s", esp_err_to_name(preferences_err));
+        ESP_LOGW(TAG, "Preferences unavailable: %s", esp_err_to_name(preferences_err));
     penalty_app_set_initial_language(penalty_preferences_load_language());
+    penalty_app_set_initial_difficulty(penalty_preferences_load_difficulty());
+    penalty_app_set_initial_muted(penalty_preferences_load_muted());
     bsp_i2c_init();
     if (bsp_display_init() != ESP_OK || !bsp_lvgl_init()) {
         ESP_LOGE(TAG, "Display unavailable");
