@@ -1,7 +1,24 @@
 """Development hooks use the real transport and are excluded by default."""
 from pathlib import Path
+import re
 import unittest
-from test_deep_sleep_contract import function_body
+try:
+    from test_deep_sleep_contract import function_body
+except ModuleNotFoundError:
+    def function_body(source: str, name: str) -> str:
+        match = re.search(rf"\b{re.escape(name)}\s*\([^;]*?\)\s*\{{", source)
+        if not match:
+            raise AssertionError(f"function not found: {name}")
+        start = match.end() - 1
+        depth = 0
+        for index in range(start, len(source)):
+            if source[index] == "{":
+                depth += 1
+            elif source[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    return source[start + 1:index]
+        raise AssertionError(f"function is unterminated: {name}")
 
 ROOT=Path(__file__).resolve().parents[1]
 

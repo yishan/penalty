@@ -304,8 +304,13 @@ static void worker(void *arg) {
                 } else if (s_core.phase==PENALTY_MP_DONE && input.button==BSP_BTN_OK) {
                     v.error=begin(&v); ending=false;
                 } else if (v.error || v.link == PENALTY_BLE_LINK_DISCONNECTED ||
-                    v.link == PENALTY_BLE_LINK_ERROR || s_core.phase == PENALTY_MP_FAILED) {
-                    if (input.button == BSP_BTN_OK) v.error = begin(&v);
+                    v.link == PENALTY_BLE_LINK_ERROR ||
+                    v.link == PENALTY_BLE_LINK_REJECTED ||
+                    s_core.phase == PENALTY_MP_FAILED) {
+                    if (input.button == BSP_BTN_OK) {
+                        v.error = begin(&v);
+                        ending = false;
+                    }
                 } else if (!v.ready && !s_host && v.link == PENALTY_BLE_LINK_SCANNING) {
                     if (v.lobby_count && input.button == BSP_BTN_OK) {
                         v.code = v.lobbies[v.selection].code;
