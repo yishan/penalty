@@ -30,7 +30,7 @@ Supports Cover Arts Launcher return. On the play's cover page, hold Up for about
 - **Shootout:** challenge AI or use Create Lobby / Join Lobby. One kick each makes a round. Five regular rounds, early finish when a comeback is impossible, paired sudden death on a tie.
 - **Shoot Practice:** select a target, press OK to start the meter, then press OK to shoot. Five attempts.
 - **Keeper Practice:** read the AI shooter's opening pose, choose a dive and time the save. Five attempts.
-- **Settings:** difficulty, sound and English/Simplified Chinese. Only language persists across restarts.
+- **Settings:** difficulty, sound and English/Simplified Chinese. Difficulty, sound, and language persist across restarts.
 
 DOWN cycles `top-center → bottom-center → top-left → bottom-left → top-right → bottom-right`; UP reverses it. The first OK locks the target and starts the meter; the next stops it to kick or dive.
 

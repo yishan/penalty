@@ -302,11 +302,115 @@ static void controlled_dev_holds(void) {
     }
     puts("Penalty dev holds: PASS (both roles, 10s frozen lock/state, 35s no contest)");
 }
+static void protocol_exception_matrix(void) {
+    const uint8_t id[16] = {9, 8, 7, 6, 5, 4, 3, 2, 1};
+
+    /* 1. Disconnect & recovery during SETTINGS (3 sub-boundaries) and COIN. */
+    for (unsigned stage = 0; stage < 4; ++stage) {
+        penalty_mp_core_t h, g;
+        at = 100;
+        ++epoch; memset(sequence, 0, sizeof(sequence));
+        penalty_ble_rx_window_init(&receiver[0], epoch);
+        penalty_ble_rx_window_init(&receiver[1], epoch);
+        penalty_mp_init(&h, PENALTY_DUEL_HOST, PENALTY_HARD, id, 70 + stage, at);
+        penalty_mp_init(&g, PENALTY_DUEL_GUEST, PENALTY_EASY, id, 80 + stage, at);
+        penalty_mp_input(&h, PENALTY_INPUT_OK, at); pump(&h, &g);
+        if (stage == 1) {
+            /* Guest confirms settings, packet lost before Host receives it. */
+            penalty_mp_input(&g, PENALTY_INPUT_OK, at);
+        } else if (stage == 2) {
+            /* Host receives Guest confirm, COIN_RESULT lost before Guest receives it. */
+            penalty_mp_input(&g, PENALTY_INPUT_OK, at);
+            penalty_mp_packet_t confirm;
+            assert(penalty_mp_pop(&g, &confirm));
+            assert(penalty_mp_receive(&h, &confirm, at));
+            assert(h.phase == PENALTY_MP_COIN && g.phase == PENALTY_MP_SETTINGS);
+        } else if (stage == 3) {
+            /* Both reach COIN, link drops before Host tosses coin. */
+            penalty_mp_input(&g, PENALTY_INPUT_OK, at); pump(&h, &g);
+            assert(h.phase == PENALTY_MP_COIN && g.phase == PENALTY_MP_COIN);
+        }
+        restore(&h, &g);
+        if (stage == 0) {
+            assert(h.phase == PENALTY_MP_SETTINGS && g.phase == PENALTY_MP_SETTINGS);
+            penalty_mp_input(&g, PENALTY_INPUT_OK, at); pump(&h, &g);
+        }
+        assert(h.phase == PENALTY_MP_COIN && g.phase == PENALTY_MP_COIN);
+        assert(h.duel.difficulty == PENALTY_HARD && g.duel.difficulty == PENALTY_HARD);
+        penalty_mp_input(&h, PENALTY_INPUT_OK, at); pump(&h, &g);
+        at += PENALTY_COIN_SPIN_MS;
+        penalty_mp_tick(&h, at); penalty_mp_tick(&g, at);
+        assert(h.phase == PENALTY_MP_AIM && g.phase == PENALTY_MP_AIM);
+    }
+
+    /* 2. Host-side cancel propagates ABORT to Guest with NO_CONTEST. */
+    {
+        penalty_mp_core_t h, g; pair(&h, &g, 91);
+        penalty_mp_cancel(&h); pump(&h, &g);
+        assert(h.phase == PENALTY_MP_FAILED && g.phase == PENALTY_MP_FAILED);
+        assert(g.duel.match_result == PENALTY_DUEL_NO_CONTEST);
+        assert(g.duel.abort_reason == PENALTY_DUEL_USER_CANCELLED);
+    }
+
+    /* 3. Tampered ROUND_RESULT (shot_roll or outcome) is rejected cleanly without partial scoring. */
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        penalty_mp_core_t h, g; pair(&h, &g, 95 + mode);
+        lock(&g, 50); pump(&h, &g);
+        lock(&h, 50);
+        penalty_mp_packet_t req, rev, res;
+        assert(penalty_mp_pop(&h, &req));
+        assert(penalty_mp_receive(&g, &req, at));
+        assert(penalty_mp_pop(&g, &rev));
+        assert(penalty_mp_receive(&h, &rev, at));
+        assert(penalty_mp_pop(&h, &res));
+        assert(res.type == PENALTY_BLE_ROUND_RESULT);
+        if (mode == 0) res.bytes[20] = (uint8_t)((res.bytes[20] + 1) % 100);
+        else res.bytes[50] = (uint8_t)((res.bytes[50] + 1) % 5);
+        assert(!penalty_mp_receive(&g, &res, at));
+        assert(g.phase == PENALTY_MP_FAILED && g.duel.total_settled == 0);
+    }
+
+    /* 4. Duplicate identical ROUND_OPEN / ROUND_RESULT are idempotent; conflicting ones fail. */
+    {
+        penalty_mp_core_t h, g;
+        at = 100;
+        ++epoch; memset(sequence, 0, sizeof(sequence));
+        penalty_ble_rx_window_init(&receiver[0], epoch);
+        penalty_ble_rx_window_init(&receiver[1], epoch);
+        penalty_mp_init(&h, PENALTY_DUEL_HOST, PENALTY_NORMAL, id, 120, at);
+        penalty_mp_init(&g, PENALTY_DUEL_GUEST, PENALTY_NORMAL, id, 121, at);
+        penalty_mp_input(&h, PENALTY_INPUT_OK, at); pump(&h, &g);
+        penalty_mp_input(&g, PENALTY_INPUT_OK, at); pump(&h, &g);
+        penalty_mp_input(&h, PENALTY_INPUT_OK, at);
+        penalty_mp_packet_t open;
+        assert(penalty_mp_pop(&h, &open) && open.type == PENALTY_BLE_ROUND_OPEN);
+        assert(penalty_mp_receive(&g, &open, at));
+        assert(penalty_mp_receive(&g, &open, at)); /* Identical duplicate ROUND_OPEN */
+        at += PENALTY_COIN_SPIN_MS;
+        penalty_mp_tick(&h, at); penalty_mp_tick(&g, at);
+        lock(&g, 50); pump(&h, &g);
+        lock(&h, 50);
+        penalty_mp_packet_t req, rev, res;
+        assert(penalty_mp_pop(&h, &req) && penalty_mp_receive(&g, &req, at));
+        assert(penalty_mp_pop(&g, &rev) && penalty_mp_receive(&h, &rev, at));
+        assert(penalty_mp_pop(&h, &res) && res.type == PENALTY_BLE_ROUND_RESULT);
+        assert(penalty_mp_receive(&g, &res, at));
+        uint32_t settled_before = g.duel.total_settled;
+        assert(penalty_mp_receive(&g, &res, at)); /* Identical duplicate ROUND_RESULT */
+        assert(g.duel.total_settled == settled_before);
+        res.bytes[20] = (uint8_t)((res.bytes[20] + 1) % 100);
+        assert(!penalty_mp_receive(&g, &res, at)); /* Conflicting ROUND_RESULT */
+        assert(g.phase == PENALTY_MP_FAILED);
+    }
+
+    puts("Penalty protocol exception matrix: PASS");
+}
 int main(void) {
     controlled_dev_holds();
     recovery_boundaries();
     invalid_snapshots_and_exit();
     lost_open_boundaries();
+    protocol_exception_matrix();
     full_match_and_faults();
     assert(lost && duplicated && old_epoch);
     printf("Penalty M4: PASS (180 full matches, %u delivered/%u transmissions, %u losses, %u duplicates, %u old epochs)\n",

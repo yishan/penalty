@@ -254,8 +254,25 @@ class PenaltyShellContract(unittest.TestCase):
         key = function_body(source, 'penalty_app_key')
         self.assertIn('save_pending_language()', service)
         self.assertGreaterEqual(service.count('save_pending_language()'), 2)
+        self.assertIn('save_pending_preferences()', service)
+        self.assertGreaterEqual(service.count('save_pending_preferences()'), 2)
         self.assertIn('before.language != s_model.language', key)
         self.assertIn('atomic_store(&s_language_save_pending, true)', key)
+        self.assertIn('before.difficulty != s_model.difficulty', key)
+        self.assertIn('atomic_store(&s_difficulty_save_pending, true)', key)
+        self.assertIn('before.muted != s_model.muted', key)
+        self.assertIn('atomic_store(&s_muted_save_pending, true)', key)
+
+    def test_difficulty_and_muted_are_loaded_before_the_first_cover(self):
+        source = (ROOT / 'main/main.c').read_text()
+        body = function_body(source, 'app_main')
+        diff = 'penalty_app_set_initial_difficulty(penalty_preferences_load_difficulty())'
+        muted = 'penalty_app_set_initial_muted(penalty_preferences_load_muted())'
+        enter = 'penalty_app_enter()'
+        self.assertIn(diff, body)
+        self.assertIn(muted, body)
+        self.assertLess(body.index(diff), body.index(enter))
+        self.assertLess(body.index(muted), body.index(enter))
 
     def test_portrait_controls_do_not_enter_landscape(self):
         source = (ROOT / 'main/penalty_app.c').read_text()
