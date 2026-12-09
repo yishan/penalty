@@ -31,7 +31,7 @@ static void check_meter(const penalty_model_t *m) {
         while (p < 100 && (p + 1) * 192 / 101 <= x) ++p;
         unsigned color = p > 90 ? 0xED705B : 0x426D55;
         if (p >= m->current.green_low && p <= m->current.green_high) color = 0x86CF70;
-        if (p >= m->current.perfect_low && p <= m->current.perfect_low + 1) color = 0x125132;
+        if (p >= m->current.perfect_low && p <= m->current.perfect_low + 1u) color = 0x125132;
         assert(s_pixels[210 * 240 + 24 + x] == rgb565(color));
     }
 }

@@ -83,7 +83,7 @@ penalty_ble_decode_result_t penalty_ble_decode(const uint8_t *wire,
     if (!valid_type(wire[4])) return PENALTY_BLE_DECODE_BAD_TYPE;
     uint16_t payload_len = get_u16(wire + 16);
     if (payload_len > PENALTY_BLE_MAX_PAYLOAD_BYTES ||
-        wire_len != PENALTY_BLE_HEADER_BYTES + payload_len)
+        wire_len != (size_t)PENALTY_BLE_HEADER_BYTES + payload_len)
         return PENALTY_BLE_DECODE_BAD_LENGTH;
     if (get_u32(wire + 18) != frame_crc(wire, payload_len))
         return PENALTY_BLE_DECODE_BAD_CRC;

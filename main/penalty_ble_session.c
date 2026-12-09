@@ -883,7 +883,10 @@ static int prepare_message(penalty_ble_message_type_t type,
     s_outbound_deadline_ms = now_ms() + 5000;
     if (!s_outbound.active) return BLE_HS_EINVAL;
     int rc = send_next_fragment();
-    if (rc != 0) s_outbound.active = false;
+    if (rc != 0) {
+        s_outbound.active = false;
+        if (s_outbound.tracks_pending) penalty_ble_reliable_init(&s_reliable);
+    }
     return rc;
 }
 
@@ -1465,7 +1468,10 @@ static int retry_pending(void) {
     s_outbound.tracks_pending=true;
     s_outbound.active=s_outbound.fragment_count!=0;
     s_outbound_deadline_ms=now_ms()+5000;
-    return s_outbound.active ? send_next_fragment() : BLE_HS_EINVAL;
+    if (!s_outbound.active) return BLE_HS_EINVAL;
+    int rc=send_next_fragment();
+    if (rc) s_outbound.active=false;
+    return rc;
 }
 
 static void worker_task(void *arg) {
@@ -1516,7 +1522,7 @@ static void worker_task(void *arg) {
             if (!s_reliable.pending && xQueueReceive(s_send_queue, &message, 0) == pdTRUE) {
                 int rc = prepare_message(message.type, message.flags,
                                          message.payload, message.payload_len);
-                if (rc != 0) fail_session(rc);
+                if (rc != 0) recover_link(rc);
             }
         }
     }

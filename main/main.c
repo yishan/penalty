@@ -116,7 +116,8 @@ static void input_task(void *arg) {
     for (;;) {
         if (xQueueReceive(s_input_queue, &input, portMAX_DELAY) != pdTRUE) continue;
         if (input.epoch != atomic_load(&s_input_epoch)) continue;
-        if (input.btn == BSP_BTN_UP && input.event == BSP_BTN_LONG) {
+        if (s_on_cover && input.btn == BSP_BTN_UP &&
+            input.event == BSP_BTN_LONG) {
             esp_err_t err = launcher_contract_return_to_factory();
             if (err != ESP_OK) {
                 ESP_LOGE(TAG, "Return to Play Library failed: %s",

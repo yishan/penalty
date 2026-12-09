@@ -1,7 +1,24 @@
 """Source-level lifecycle contracts; physical input and display need board tests."""
 from pathlib import Path
+import re
 import unittest
-from test_deep_sleep_contract import function_body
+try:
+    from test_deep_sleep_contract import function_body
+except ModuleNotFoundError:
+    def function_body(source: str, name: str) -> str:
+        match = re.search(rf"\b{re.escape(name)}\s*\([^;]*?\)\s*\{{", source)
+        if not match:
+            raise AssertionError(f"function not found: {name}")
+        start = match.end() - 1
+        depth = 0
+        for index in range(start, len(source)):
+            if source[index] == "{":
+                depth += 1
+            elif source[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    return source[start + 1:index]
+        raise AssertionError(f"function is unterminated: {name}")
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,6 +50,24 @@ class PenaltyShellContract(unittest.TestCase):
         self.assertIn('PENALTY_TEXT_MP_WON', function_body(mp, 'render'))
         self.assertIn('PENALTY_TEXT_MP_RECOVERY_FMT', function_body(mp, 'render'))
 
+    def test_multiplayer_retry_handles_rejected_and_resets_ending(self):
+        mp = (ROOT / 'main/penalty_multiplayer.c').read_text()
+        worker = function_body(mp, 'worker')
+        self.assertIn('v.link == PENALTY_BLE_LINK_REJECTED', worker)
+        retry_block = worker[worker.index('v.link == PENALTY_BLE_LINK_REJECTED'):
+                             worker.index('!v.ready && !s_host && v.link == PENALTY_BLE_LINK_SCANNING')]
+        self.assertIn('v.error = begin(&v)', retry_block)
+        self.assertIn('ending = false', retry_block)
+
+    def test_ble_session_send_failure_recovers_and_clears_reliable(self):
+        session = (ROOT / 'main/penalty_ble_session.c').read_text()
+        prepare = function_body(session, 'prepare_message')
+        worker = function_body(session, 'worker_task')
+        self.assertIn('if (s_outbound.tracks_pending) penalty_ble_reliable_init(&s_reliable);', prepare)
+        send_block = worker[worker.index('xQueueReceive(s_send_queue'):]
+        self.assertIn('recover_link(rc)', send_block)
+        self.assertNotIn('fail_session(rc)', send_block)
+
     def test_startup_opens_game_before_optional_audio(self):
         source = (ROOT / 'main/main.c').read_text()
         body = function_body(source, 'app_main')
@@ -45,16 +80,23 @@ class PenaltyShellContract(unittest.TestCase):
         self.assertNotIn('DEMOS[]', source)
         self.assertNotIn('ui_pixel_screen_create("FoloToy")', source)
 
-    def test_up_long_returns_to_launcher_from_any_page_and_logs_every_failure(self):
+    def test_up_long_returns_to_launcher_only_from_cover_and_logs_every_failure(self):
         source = (ROOT / 'main/main.c').read_text()
         body = function_body(source, 'input_task')
-        up_long = 'input.btn == BSP_BTN_UP && input.event == BSP_BTN_LONG'
+        up_long = 's_on_cover && input.btn == BSP_BTN_UP'
         self.assertIn(up_long, body)
         self.assertLess(body.index(up_long),
                         body.index('s_on_cover && input.btn == BSP_BTN_OK'))
         self.assertEqual(body.count('launcher_contract_return_to_factory()'), 1)
         self.assertIn('if (err != ESP_OK)', body)
         self.assertNotIn('err != ESP_ERR_INVALID_STATE', body)
+
+    def test_launcher_contract_never_marks_trial_valid(self):
+        contract_c = (ROOT / 'components/launcher_contract/launcher_contract.c').read_text()
+        contract_h = (ROOT / 'components/launcher_contract/include/launcher_contract.h').read_text()
+        self.assertNotIn('esp_ota_mark_app_valid_cancel_rollback', contract_c)
+        self.assertNotIn('launcher_contract_mark_valid', contract_c)
+        self.assertNotIn('launcher_contract_mark_valid', contract_h)
 
     def test_cover_defers_ok_press_and_ok_long_never_returns_to_launcher(self):
         source = (ROOT / 'main/main.c').read_text()

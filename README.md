@@ -25,6 +25,8 @@ Download the files and `SHA256SUMS.txt`, then run `shasum -a 256 -c SHA256SUMS.t
 
 Keep the device upright. Press OK on the cover. UP/DOWN select menu items with wraparound; OK confirms. Hold OK to return to the cover.
 
+Supports Cover Arts Launcher return. On the play's cover page, hold Up for about 1.5 seconds to return to the play library.
+
 - **Shootout:** challenge AI or use Create Lobby / Join Lobby. One kick each makes a round. Five regular rounds, early finish when a comeback is impossible, paired sudden death on a tie.
 - **Shoot Practice:** select a target, press OK to start the meter, then press OK to shoot. Five attempts.
 - **Keeper Practice:** read the AI shooter's opening pose, choose a dive and time the save. Five attempts.
